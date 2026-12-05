@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>全部作品 · {{BRAND}}</title><link rel="stylesheet" href="/static/app.css?v=9"></head>
+<body>
+<header><div class="nav">
+  <div class="brand">{{BRAND_MAIN}}<span>{{BRAND_LAST}}</span></div>
+  <a class="link on" href="/projects">作品</a>
+  <a class="link" href="/templates">模板</a>
+  <a class="link" href="/models">模型</a>
+  <div class="grow"></div><a class="link" href="/">← 回到制作</a>
+</div></header>
+
+<main class="app">
+  <div class="toolbar">
+    <div class="wrap">
+      <h1>全部作品</h1>
+      <span class="sub" id="cnt"></span>
+      <div class="spacer"></div>
+      <a class="btn" href="/">新建一本</a>
+    </div>
+  </div>
+  <div class="pane">
+    <div class="wrap">
+      <p class="lead">已经开工或完成的小人书都在这里。点开任意一本可以继续看进度、重画单页、下载成品。</p>
+      <div class="grid" id="list"></div>
+      <div class="empty-state" id="empty" style="display:none">
+        <h3>还没有作品</h3>
+        <p>回到制作页，从定主题开始做第一本。</p>
+      </div>
+    </div>
+  </div>
+</main>
+
+<script>
+const ST = {draft:'草稿',clarifying:'澄清中',ready:'待制作',running:'制作中',done:'已完成',failed:'失败',canceled:'已取消'};
+const esc = s => (s||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function load(){
+  const r = await fetch('/api/projects').then(r=>r.json());
+  document.getElementById('cnt').textContent = r.length ? `共 ${r.length} 本` : '';
+  document.getElementById('empty').style.display = r.length ? 'none' : 'block';
+  document.getElementById('list').innerHTML = r.map(p=>{
+    const pct = p.pages_total ? Math.round(p.pages_done/p.pages_total*100) : 0;
+    return `<a class="card proj" href="/project/${p.id}">
+      <div style="display:flex;align-items:baseline;gap:8px">
+        <h3 style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(p.title)}</h3>
+        <span class="tag ${p.status}">${ST[p.status]||p.status}</span>
+      </div>
+      <p class="brief">${esc(p.brief||'—')}</p>
+      <div class="bar" style="margin:12px 0 8px"><i style="width:${pct}%"></i></div>
+      <div class="meta">${p.pages_total?`${p.pages_done}/${p.pages_total} 页 · `:''}${p.degraded?'含占位页 · ':''}${p.updated_at||''}</div>
+    </a>`;
+  }).join('');
+}
+load();
+</script>  <script src="/static/dialog.js"></script>
+</body></html>

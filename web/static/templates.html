@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模板 · {{BRAND}}</title><link rel="stylesheet" href="/static/app.css?v=9"></head>
+<body>
+<header><div class="nav">
+  <div class="brand">{{BRAND_MAIN}}<span>{{BRAND_LAST}}</span></div>
+  <a class="link" href="/projects">作品</a><a class="link on" href="/templates">模板</a><a class="link" href="/models">模型</a>
+  <div class="grow"></div><a class="link" href="/">← 回到制作</a>
+</div></header>
+
+<main class="app">
+  <div class="toolbar">
+    <div class="wrap">
+      <h1>模板</h1>
+      <span class="sub" id="cnt"></span>
+      <div class="spacer"></div>
+      <button class="btn" id="btnNew">新建模板</button>
+    </div>
+  </div>
+  <div class="pane">
+    <div class="wrap">
+      <p class="lead">模板决定画风提示词、单页排版、篇幅与画布尺寸，是整本小人书的视觉基调。定主题时选定一个，之后每页都按它出图。</p>
+      <div class="grid" id="list"></div>
+    </div>
+  </div>
+</main>
+
+<dialog id="dlgForm">
+  <div class="dlg-body" style="min-width:min(600px,88vw);max-height:76vh;overflow:auto">
+    <h3 id="formTitle">新建模板</h3>
+    <div class="row" style="margin-top:16px">
+      <div class="field" style="flex:2 1 200px"><label>模板名称</label><input type="text" id="name" placeholder="例：宋刻线描"></div>
+      <div class="field"><label>排版</label><select id="layout"><option value="single">单页单图</option><option value="四格">四格</option></select></div>
+      <div class="field"><label>默认页数</label><input type="number" id="page_count" value="12" min="6" max="30"></div>
+    </div>
+    <div class="field"><label>一句话简介</label><input type="text" id="description" placeholder="黑白线描、方框留白"></div>
+    <div class="row">
+      <div class="field"><label>画布宽</label><input type="number" id="canvas_w" value="1024"></div>
+      <div class="field"><label>画布高</label><input type="number" id="canvas_h" value="768"></div>
+      <div class="grow"></div>
+    </div>
+    <div class="field"><label>画风提示词（拼进每页生图指令）</label><textarea id="style_prompt" placeholder="1960年代连环画风格黑白线描，单线勾勒，纸质泛黄，画面中不出现文字"></textarea></div>
+    <div class="row">
+      <div class="field" style="flex:2 1 240px"><label>负向提示词</label><input type="text" id="negative_prompt" placeholder="彩色，照片感，3D渲染，文字，水印"></div>
+      <div class="field" style="flex:2 1 240px"><label>旁白风格</label><input type="text" id="narration" placeholder="第三人称，克制、白描"></div>
+    </div>
+    <div class="muted" id="formMsg" style="font-size:12px;min-height:16px"></div>
+  </div>
+  <div class="dlg-actions">
+    <button class="btn grey" id="btnCancel">取消</button>
+    <button class="btn" id="btnSave">保存</button>
+  </div>
+</dialog>
+
+<dialog id="dlgPrev">
+  <div class="dlg-body" id="dlgBody" style="padding-bottom:16px;min-width:min(520px,88vw)"></div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LAYOUT = {single:'单页单图','四格':'四格'};
+let editing = null, cache = [];
+const api = (u,o) => fetch(u, Object.assign({headers:{'Content-Type':'application/json'}},o))
+  .then(async r=>{ const j = await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j; });
+
+async function load(){
+  cache = await api('/api/templates');
+  $('cnt').textContent = cache.length ? `${cache.length} 个模板` : '';
+  $('list').innerHTML = cache.map(t=>`
+    <div class="card item">
+      <h3>${esc(t.name)}</h3>
+      <p class="desc">${esc(t.description||'未填写简介')}</p>
+      <div class="facts">
+        <span class="tag">${LAYOUT[t.layout]||esc(t.layout)}</span>
+        <span class="tag">${t.page_count} 页</span>
+        <span class="tag">${t.canvas_w}×${t.canvas_h}</span>
+      </div>
+      <div class="quote">${esc((t.style_prompt||'未设置画风提示词').slice(0,42))}${(t.style_prompt||'').length>42?'…':''}</div>
+      <div class="acts">
+        <button class="btn mini ghost" onclick="preview(${t.id})">预览版面</button>
+        <button class="btn mini ghost" onclick="edit(${t.id})">编辑</button>
+        <button class="btn mini grey" onclick="del(${t.id})">删除</button>
+      </div>
+    </div>`).join('');
+}
+
+async function preview(id){
+  $('dlgBody').innerHTML = '<p class="muted">渲染中…</p>';
+  $('dlgPrev').showModal();
+  const r = await fetch(`/api/templates/${id}/preview`, {method:'POST'});
+  const url = URL.createObjectURL(await r.blob());
+  $('dlgBody').innerHTML = `<img src="${url}" style="width:100%;display:block;border-radius:8px" alt="模板预览">
+    <div style="display:flex;justify-content:flex-end;margin-top:14px"><button class="btn grey" onclick="document.getElementById('dlgPrev').close()">关闭</button></div>`;
+}
+
+function showForm(t){
+  editing = t ? t.id : null;
+  $('formTitle').textContent = t ? '编辑模板' : '新建模板';
+  const set = (k,v)=>{ $(k).value = (v===undefined||v===null)?'':v; };
+  set('name',t?.name); set('description',t?.description); set('style_prompt',t?.style_prompt);
+  set('negative_prompt',t?.negative_prompt); set('narration',t?.narration);
+  set('layout',t?.layout||'single'); set('page_count',t?.page_count||12);
+  set('canvas_w',t?.canvas_w||1024); set('canvas_h',t?.canvas_h||768);
+  $('formMsg').textContent = '';
+  $('dlgForm').showModal();
+}
+$('btnNew').onclick = ()=>showForm(null);
+$('btnCancel').onclick = ()=>$('dlgForm').close();
+
+$('btnSave').onclick = async ()=>{
+  const p = {name:$('name').value.trim(), description:$('description').value.trim(),
+    style_prompt:$('style_prompt').value.trim(), negative_prompt:$('negative_prompt').value.trim(),
+    narration:$('narration').value.trim(), layout:$('layout').value,
+    page_count:+$('page_count').value, canvas_w:+$('canvas_w').value, canvas_h:+$('canvas_h').value, enabled:true};
+  if(!p.name){ $('formMsg').textContent='名称必填'; return; }
+  try{
+    if(editing) await api('/api/templates/'+editing, {method:'PUT', body:JSON.stringify(p)});
+    else await api('/api/templates', {method:'POST', body:JSON.stringify(p)});
+    $('dlgForm').close(); load();
+  }catch(e){ $('formMsg').textContent='保存失败：'+e.message; }
+};
+function edit(id){ showForm(cache.find(t=>t.id===id)); }
+async function del(id){ if(!confirm('删除这个模板？')) return; await api('/api/templates/'+id,{method:'DELETE'}); load(); }
+load();
+</script>  <script src="/static/dialog.js"></script>
+</body></html>

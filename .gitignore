@@ -1,0 +1,10 @@
+# 本机数据与产物（含 API Key，绝不入库）
+data/
+output/
+server.log
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

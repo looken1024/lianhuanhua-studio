@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>制作 · {{BRAND}}</title><link rel="stylesheet" href="/static/app.css?v=9"></head>
+<body>
+<header><div class="nav">
+  <div class="brand">{{BRAND_MAIN}}<span>{{BRAND_LAST}}</span></div>
+  <a class="link" href="/">项目</a><a class="link" href="/templates">模板</a><a class="link" href="/models">模型</a>
+  <div class="grow"></div><a class="link" href="/">← 项目</a>
+</div></header>
+
+<main class="app">
+  <div class="toolbar">
+    <h1 id="title">…</h1>
+    <span class="tag" id="status">—</span>
+    <span class="sub" id="sub"></span>
+    <div class="spacer"></div>
+    <button class="btn ghost mini" id="btnPlanView">看方案</button>
+    <button class="btn" id="btnStart" style="display:none">开始制作</button>
+    <button class="btn grey mini" id="btnCancel" style="display:none">取消</button>
+  </div>
+
+  <div class="progress-strip">
+    <span class="stage" id="stage">—</span>
+    <div class="bar"><i id="bar" style="width:0"></i></div>
+    <span class="pct" id="pct">0%</span>
+    <span class="pct" id="pagesInfo"></span>
+  </div>
+
+  <div class="split">
+    <div class="col col-flex">
+      <div class="sec-title" style="margin-bottom:8px"><h2>过程</h2><div class="line"></div></div>
+      <div class="console" id="log"></div>
+    </div>
+    <div class="col">
+      <div class="sec-title"><h2>人物定妆</h2><div class="line"></div>
+        <button class="btn mini ghost" id="btnChars" style="display:none">生成定妆</button>
+      </div>
+      <div class="chars" id="chars"></div>
+      <div class="sec-title" style="margin-top:16px"><h2>逐页画面</h2><div class="line"></div></div>
+      <div class="pages" id="pages"></div>
+    </div>
+  </div>
+
+  <div class="actionbar" id="artBar" style="display:none">
+    <span class="sub muted" style="font-size:12px" id="artNote"></span>
+    <div class="spacer"></div>
+    <a class="btn" id="openHtml" target="_blank">在线预览整本</a>
+    <a class="btn ghost" id="dlPdf">下载 PDF</a>
+    <a class="btn ghost" id="dlHtml">下载 HTML</a>
+    <button class="btn ghost" id="rebuild">重新合成</button>
+  </div>
+</main>
+
+<dialog id="dlgPlan">
+  <div class="dlg-body" id="planBody">—</div>
+  <div class="dlg-actions"><button class="btn grey" id="dlgPlanClose">关闭</button></div>
+</dialog>
+
+<dialog id="dlgCancel">
+  <div class="dlg-body">
+    <h3>取消这次制作？</h3>
+    <p>正在绘制的页会在画完后停止，已完成的页与日志会保留。</p>
+  </div>
+  <div class="dlg-actions">
+    <button class="btn grey" id="dlgCancelNo">继续制作</button>
+    <button class="btn" id="dlgCancelYes">确认取消</button>
+  </div>
+</dialog>
+
+<dialog id="dlgEdit">
+  <div class="dlg-body">
+    <h3>编辑这一页</h3>
+    <div class="field"><label>旁白文案</label><textarea id="eCap" style="min-height:70px"></textarea></div>
+    <div class="field"><label>画面提示词</label><textarea id="ePrompt" style="min-height:70px"></textarea></div>
+    <p class="muted" style="font-size:12px">保存后会立即重绘这一页。</p>
+  </div>
+  <div class="dlg-actions">
+    <button class="btn grey" id="dlgEditNo">取消</button>
+    <button class="btn" id="dlgEditOk">保存并重绘</button>
+  </div>
+</dialog>
+
+<script>
+const pid = location.pathname.split('/').pop();
+let PAGES = [], EDIT_ID = null;
+const $ = id => document.getElementById(id);
+const esc = s => (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ST = {draft:'草稿',clarifying:'澄清中',ready:'待制作',running:'制作中',done:'已完成',failed:'失败',canceled:'已取消'};
+
+function logLine(text, level){
+  const d = document.createElement('div');
+  if(level) d.className = level;
+  d.textContent = text;
+  const box = $('log'); box.appendChild(d); box.scrollTop = box.scrollHeight;
+}
+
+function render(state){
+  const p = state.project, job = state.job || {}, pages = state.pages || [];
+  PAGES = pages;
+  $('title').textContent = p.title;
+  $('status').textContent = ST[p.status] || p.status;
+  $('status').className = 'tag ' + p.status;
+  $('sub').textContent = (state.template ? state.template.name + ' · ' : '') + (p.brief||'').slice(0,50);
+  const prog = p.status === 'done' ? 100 : (job.progress || 0);
+  $('bar').style.width = prog + '%';
+  $('stage').textContent = p.status === 'done' ? '已完成' : (job.message || job.stage || '—');
+  $('pct').textContent = prog + '%';
+  const hasFailed = pages.some(x=>x.status==='failed');
+  $('btnStart').style.display = ((p.status==='ready'||p.status==='draft') && !pages.length) || hasFailed ? 'inline-flex' : 'none';
+  $('btnStart').textContent = hasFailed ? (pages.filter(x=>x.status.startsWith('done')).length ? '补画缺页' : '重新开始') : '开始制作';
+  $('btnCancel').style.display = p.status==='running' ? 'inline-flex' : 'none';
+  const done = pages.filter(x=>x.status.startsWith('done')).length;
+  $('pagesInfo').textContent = pages.length ? `${done}/${pages.length} 页` : '';
+
+  const chars = state.characters || [];
+  const defined = (p.script && p.script.characters) || (p.plan && p.plan.characters) || [];
+  const needChars = defined.length && (chars.length < defined.length || chars.some(c=>!c.image_path));
+  $('btnChars').style.display = needChars ? 'inline-flex' : 'none';
+  $('chars').innerHTML = chars.length ? chars.map(c=>{
+    const img = c.url ? `<a href="${c.url}?t=${encodeURIComponent(c.updated_at||'')}" target="_blank"><img src="${c.url}?t=${encodeURIComponent(c.updated_at||'')}"></a>` : `<div class="ch-ph">${c.status==='failed'?'失败':'待生成'}</div>`;
+    const st = c.status==='running' ? '· 绘制中' : c.status==='failed' ? '· 失败' : '';
+    return `<div class="ch">${img}<div class="nm"><span>${esc(c.name)}${st}</span></div>
+      <button class="ch-re" onclick="retryChar(${c.id})">重画</button></div>`;
+  }).join('') : `<div class="muted" style="font-size:12.5px">${defined.length ? '还没有定妆图，开始制作时会自动生成' : '分镜生成后，这里会出现每位出场人物的定妆照'}</div>`;
+
+  $('pages').innerHTML = pages.map(pg=>{
+    const src = pg.url ? `<a href="${pg.url}" target="_blank"><img src="${pg.url}?t=${pg.elapsed_ms||0}"></a>` : '<img>';
+    const st = pg.status==='failed' ? '<span class="st failed">失败</span>'
+             : pg.status==='running' ? '<span class="st">绘制中</span>'
+             : pg.status==='done_degraded' ? '<span class="st">占位</span>' : '';
+    const edit = `<button class="btn mini ghost" onclick="editPage(${pg.id})">编辑</button>`;
+    const cap = pg.status==='failed'
+      ? `<div class="cap">${edit}<button class="btn mini ghost" onclick="retry(${pg.id})">重试</button> <span class="st failed" style="position:static;background:none;padding:0">${esc((pg.error||'').slice(0,24))}</span></div>`
+      : `<div class="cap">${esc(pg.caption)} ${edit}</div>`;
+    return `<div class="pg"><span class="no">${pg.idx}</span>${st}${src}${cap}</div>`;
+  }).join('');
+
+  $('artBar').style.display = state.has_html ? 'flex' : 'none';
+  if(state.has_html){
+    const bust = `?v=${Date.now()}`;
+    $('openHtml').href = `/output/${pid}/book.html${bust}`;
+    $('dlHtml').href = `/output/${pid}/book.html${bust}`; $('dlHtml').download = p.title + '.html';
+    const pdf = $('dlPdf');
+    $('rebuild').onclick = async () => {
+      $('rebuild').disabled = true; $('rebuild').textContent = '合成中…';
+      try {
+        const r = await fetch(`/api/projects/${pid}/rebuild`, {method:'POST'}).then(r=>r.json());
+        if(r.error) throw new Error(r.error);
+        logLine(`已按当前品牌重新合成，共 ${r.pages} 页`);
+        location.reload();
+      } catch(e){ logLine(`重新合成失败：${e.message}`); }
+      finally { $('rebuild').disabled = false; $('rebuild').textContent = '重新合成'; }
+    };
+    if(state.has_pdf){ pdf.style.display='inline-flex'; pdf.href = `/output/${pid}/book.pdf${bust}`; pdf.download = p.title + '.pdf'; }
+    else pdf.style.display='none';
+    $('artNote').textContent = p.degraded ? '本册含占位画面，配置模型后可整本重做' : '';
+  }
+
+  const plan = p.plan || {};
+  if(plan.title || plan.page_count){
+    const outline = (plan.outline||[]).map(o=>`<div class="opt" style="cursor:default"><span class="tag">第 ${o.page} 页</span>${esc(o.beat)}</div>`).join('');
+    const planChars = (plan.characters||[]).map(c=>`<li><b>${esc(c.name)}</b> — ${esc(c.desc)}</li>`).join('');
+    $('planBody').innerHTML = `<h3>${esc(plan.title||p.title)}</h3>
+      <p class="muted" style="font-size:12.5px">共 ${plan.page_count||'?'} 页 · 画风：${esc((plan.style||'').slice(0,90))}</p>
+      ${planChars?`<div class="field"><label>人物</label><ul style="margin:0;padding-left:18px;font-size:13px">${planChars}</ul></div>`:''}
+      ${outline||'<span class="muted">—</span>'}`;
+  }
+}
+
+async function refresh(){
+  try{ const s = await fetch(`/api/projects/${pid}/state`).then(r=>r.json()); render(s); return s; }catch(e){}
+}
+
+async function retry(pageId){
+  logLine('重绘该页…');
+  await fetch(`/api/pages/${pageId}/retry`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({project_id:+pid})});
+  refresh();
+}
+
+function editPage(pageId){
+  const pg = PAGES.find(x=>x.id===pageId) || {};
+  EDIT_ID = pageId;
+  $('eCap').value = pg.caption || ''; $('ePrompt').value = pg.prompt || '';
+  $('dlgEdit').showModal();
+}
+$('dlgEditNo').onclick = () => $('dlgEdit').close();
+$('dlgEditOk').onclick = async () => {
+  const caption = $('eCap').value.trim(), promptText = $('ePrompt').value.trim();
+  if(!caption || !promptText) return;
+  $('dlgEdit').close(); logLine('保存并重绘该页…');
+  await fetch(`/api/pages/${EDIT_ID}`, {method:'PUT', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({project_id:+pid, caption, prompt: promptText})});
+  refresh();
+};
+
+async function retryChar(cid){
+  logLine('重画定妆图…');
+  await fetch(`/api/characters/${cid}/retry`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({project_id:+pid})});
+  refresh();
+}
+$('btnChars').onclick = async ()=>{
+  $('btnChars').disabled = true; $('btnChars').textContent = '生成中…';
+  try{
+    const r = await fetch(`/api/projects/${pid}/characters`, {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({force:false})}).then(r=>r.json());
+    if(r.error) throw new Error(r.error);
+    logLine('定妆图已补齐');
+  }catch(e){ logLine('定妆失败：' + e.message, 'err'); }
+  finally{ $('btnChars').disabled = false; $('btnChars').textContent = '生成定妆'; refresh(); }
+};
+$('btnPlanView').onclick = () => $('dlgPlan').showModal();
+$('dlgPlanClose').onclick = () => $('dlgPlan').close();
+$('btnStart').onclick = async ()=>{ $('btnStart').disabled=true; await fetch(`/api/projects/${pid}/start`, {method:'POST'}); $('btnStart').disabled=false; refresh(); };
+$('btnCancel').onclick = ()=> $('dlgCancel').showModal();
+$('dlgCancelNo').onclick = ()=> $('dlgCancel').close();
+$('dlgCancelYes').onclick = async ()=>{
+  $('dlgCancel').close();
+  await fetch(`/api/projects/${pid}/cancel`, {method:'POST'});
+  logLine('已请求取消，当前页画完即停', 'warn');
+};
+
+refresh();
+const es = new EventSource(`/api/projects/${pid}/events`);
+es.onmessage = ev => {
+  let m; try{ m = JSON.parse(ev.data); }catch(e){ return; }
+  const pl = m.payload || {};
+  if(m.type==='stage') logLine(`【阶段】${pl.stage} — ${pl.message||''}`);
+  else if(m.type==='log') logLine(pl.message, pl.degraded ? 'warn' : '');
+  else if(m.type==='warn') logLine('⚠ ' + pl.message, 'warn');
+  else if(m.type==='error') logLine('✕ ' + pl.message, 'err');
+  else if(m.type==='character_start') logLine(`定妆：正在画 ${pl.name}`);
+  else if(m.type==='character') logLine(`定妆：${pl.name} 完成（${pl.ms}ms）`);
+  else if(m.type==='page_start') logLine(`第 ${pl.idx} 页：开始绘制`);
+  else if(m.type==='page') logLine(`第 ${pl.idx} 页：完成（${pl.ms}ms）${pl.degraded?' [占位]':''}`, pl.degraded?'warn':'');
+  else if(m.type==='page_failed') logLine(`第 ${pl.idx} 页失败：${pl.error}`, 'err');
+  else if(m.type==='done'){ logLine(`成品已生成，共 ${pl.pages} 页`); refresh(); }
+  else if(m.type==='canceled') logLine('已取消', 'warn');
+  if(['page','done','page_failed','canceled','stage','character','character_start'].includes(m.type)) refresh();
+};
+es.onerror = () => {};
+</script>  <script src="/static/dialog.js"></script>
+</body></html>

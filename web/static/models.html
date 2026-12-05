@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>模型 · {{BRAND}}</title><link rel="stylesheet" href="/static/app.css?v=9"></head>
+<body>
+<header><div class="nav">
+  <div class="brand">{{BRAND_MAIN}}<span>{{BRAND_LAST}}</span></div>
+  <a class="link" href="/projects">作品</a><a class="link" href="/templates">模板</a><a class="link on" href="/models">模型</a>
+  <div class="grow"></div><a class="link" href="/">← 回到制作</a>
+</div></header>
+
+<main class="app">
+  <div class="toolbar">
+    <div class="wrap narrow">
+      <h1>模型</h1>
+      <span class="sub" id="cnt"></span>
+      <div class="spacer"></div>
+      <button class="btn" id="btnNew">添加模型</button>
+    </div>
+  </div>
+  <div class="pane">
+    <div class="wrap narrow">
+      <p class="lead">文案走 /chat/completions，绘图走 /images/generations。若域名只提供原生绘图协议（例如千问AI平台），程序会自动换到它的原生路径。Key 只存本机，列表脱敏显示。</p>
+
+      <div class="chips">
+        <span>快速接入</span>
+        <button class="chip" data-p="DeepSeek|https://api.deepseek.com/v1|deepseek-chat|">DeepSeek 文案</button>
+        <button class="chip" data-p="智谱|https://open.bigmodel.cn/api/paas/v4|glm-4-flash|cogview-3-flash">智谱 文案/绘图</button>
+        <button class="chip" data-p="硅基流动|https://api.siliconflow.cn/v1|Qwen/Qwen2.5-7B-Instruct|Qwen/Qwen-Image">硅基流动</button>
+        <button class="chip" data-p="智谱 绘图（免费）|https://open.bigmodel.cn/api/paas/v4||cogview-3-flash">智谱 · 免费绘图</button>
+        <button class="chip" data-p="智谱 绘图 CogView-4|https://open.bigmodel.cn/api/paas/v4||cogview-4">CogView-4 · 0.06元</button>
+        <button class="chip" data-p="硅基 绘图 Z-Image|https://api.siliconflow.cn/v1||Tongyi-MAI/Z-Image-Turbo">Z-Image · 0.1元</button>
+        <button class="chip" data-p="通义千问 绘图|https://maas.qianwenaiapi.com||qwen-image-3.0-pro">通义 · 绘图</button>
+        <button class="chip" data-p="OpenAI|https://api.openai.com/v1|gpt-4o-mini|gpt-image-1">OpenAI</button>
+      </div>
+
+      <div class="list-head"><span>已配置</span><span class="muted" id="cnt"></span><div class="line"></div></div>
+      <div id="list"></div>
+    </div>
+  </div>
+</main>
+
+<dialog id="dlgForm">
+  <div class="dlg-body" style="min-width:min(560px,88vw)">
+    <h3 id="formTitle">添加模型</h3>
+    <div class="row" style="margin-top:16px">
+      <div class="field"><label>快速预设</label><select id="preset">
+        <option value="">手填</option>
+        <option value="OpenAI|https://api.openai.com/v1|gpt-4o-mini|gpt-image-1">OpenAI</option>
+        <option value="DeepSeek|https://api.deepseek.com/v1|deepseek-chat|">DeepSeek（仅文案）</option>
+        <option value="智谱|https://open.bigmodel.cn/api/paas/v4|glm-4-flash|cogview-3-flash">智谱 GLM / CogView</option>
+        <option value="硅基流动|https://api.siliconflow.cn/v1|Qwen/Qwen2.5-7B-Instruct|Qwen/Qwen-Image">硅基流动</option>
+        <option value="OpenRouter|https://openrouter.ai/api/v1|deepseek-chat|">OpenRouter</option>
+        <option value="通义千问 文案|https://dashscope.aliyuncs.com/compatible-mode/v1|qwen-plus|">通义千问（文案）</option>
+        <option value="智谱 绘图（免费）|https://open.bigmodel.cn/api/paas/v4||cogview-3-flash">智谱 CogView-3-Flash（免费）</option>
+        <option value="智谱 绘图 CogView-4|https://open.bigmodel.cn/api/paas/v4||cogview-4">智谱 CogView-4（0.06 元/张）</option>
+        <option value="硅基 绘图 Z-Image|https://api.siliconflow.cn/v1||Tongyi-MAI/Z-Image-Turbo">硅基流动 Z-Image-Turbo（0.1 元/张）</option>
+        <option value="可图 免费|https://api.siliconflow.cn/v1||Kwai-Kolors/Kolors">可图 Kolors（免费）</option>
+        <option value="硅基 Qwen-Image-Edit|https://api.siliconflow.cn/v1||Qwen/Qwen-Image-Edit-2509">硅基 Qwen-Image-Edit（参考图 0.3 元/张）</option>
+        <option value="火山 Seedream 4.0|https://ark.cn-beijing.volces.com/api/v3||doubao-seedream-4-0-250828">火山 Seedream 4.0（参考图 0.2 元/张）</option>
+        <option value="火山 Seedream 5.0 Flash|https://ark.cn-beijing.volces.com/api/v3||doubao-seedream-5-0-flash-260915">火山 Seedream 5.0 Flash（参考图）</option>
+        <option value="火山 Seedream 5.0 Flash（套餐）|https://ark.cn-beijing.volces.com/api/plan/v3||doubao-seedream-5-0-flash-260915">火山 Seedream 5.0 Flash · 套餐网关（参考图）</option>
+        <option value="通义千问 绘图|https://maas.qianwenaiapi.com||qwen-image-3.0-pro">通义千问·绘图（千问AI平台）</option>
+      </select></div>
+      <div class="field"><label>用途</label><select id="kind"><option value="chat">文案</option><option value="image">绘图</option></select></div>
+    </div>
+    <div class="field"><label>显示名称</label><input type="text" id="name" placeholder="例：DeepSeek 文案"></div>
+    <div class="row">
+      <div class="field" style="flex:2 1 240px"><label>Base URL</label><input type="text" id="base_url" placeholder="https://api.xxx.com/v1"></div>
+      <div class="field" style="flex:1 1 170px"><label>模型名</label><input type="text" id="model_name" placeholder="deepseek-chat"></div>
+    </div>
+    <div class="field"><label>API Key</label><input type="password" id="api_key" placeholder="sk-..."></div>
+    <label class="chk"><input type="checkbox" id="can_ref">
+      <span>吃得下参考图（图生图）—— 用它来做人物定妆、锁住全书形象</span></label>
+    <div class="muted" id="formMsg" style="font-size:12px;min-height:16px"></div>
+  </div>
+  <div class="dlg-actions">
+    <button class="btn grey" id="btnCancel">取消</button>
+    <button class="btn" id="btnSave">保存</button>
+  </div>
+</dialog>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let editing = null, cache = [];
+const api = (u,o) => fetch(u, Object.assign({headers:{'Content-Type':'application/json'}},o))
+  .then(async r=>{ const j = await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j; });
+
+async function load(){
+  cache = await api('/api/models');
+  $('cnt').textContent = cache.length ? `${cache.length} 个` : '暂无';
+  if(!cache.length){
+    $('list').innerHTML = `<div class="rows-empty">
+      <div>
+        <b>还没有配置模型</b>
+        <p>不配置也能跑通流程，但文案与画面会是本地降级产物。上面四个按钮可以一键带出预设。</p>
+      </div>
+      <div class="grow"></div>
+      <button class="btn ghost" onclick="showForm(null)">添加模型</button>
+    </div>`;
+    return;
+  }
+  $('list').innerHTML = `<div class="rows">${cache.map(m=>`
+    <div class="m-row">
+      <div class="who">
+        <b>${esc(m.name)}</b>
+        <div class="msg">${m.kind==='image'?'绘图模型':'文案模型'}${m.can_ref?' · 参考图':''}${m.enabled?'':' · 已停用'}</div>
+      </div>
+      <div class="conn">
+        <div>${esc(m.model_name)}</div>
+        <div>${esc(m.base_url)} · Key ${esc(m.api_key_masked)||'未填'}</div>
+        <div class="msg" id="t_${m.id}"></div>
+      </div>
+      <div class="acts">
+        <button class="btn mini ghost" onclick="test(${m.id})">测试连通</button>
+        <button class="btn mini ghost" onclick="edit(${m.id})">编辑</button>
+        <button class="btn mini grey" onclick="del(${m.id})">删除</button>
+      </div>
+    </div>`).join('')}</div>`;
+}
+
+function showForm(m){
+  editing = m ? m.id : null;
+  $('formTitle').textContent = m ? '编辑模型' : '添加模型';
+  $('kind').value = m ? m.kind : 'chat';
+  $('name').value = m ? m.name : '';
+  $('base_url').value = m ? m.base_url : '';
+  $('model_name').value = m ? m.model_name : '';
+  $('api_key').value = '';
+  $('can_ref').checked = !!(m && m.can_ref);
+  $('api_key').placeholder = m && m.api_key_masked ? `留空保持原 Key（${m.api_key_masked}）` : 'sk-...';
+  $('formMsg').textContent = '';
+  $('dlgForm').showModal();
+}
+
+$('btnNew').onclick = ()=>showForm(null);
+$('btnCancel').onclick = ()=>$('dlgForm').close();
+$('preset').onchange = e=>{
+  const v = e.target.value; if(!v) return;
+  const [label, base, chatModel, imgModel] = v.split('|');
+  $('base_url').value = base;
+  if(!$('name').value) $('name').value = label;
+  $('model_name').value = $('kind').value==='image' ? (imgModel||chatModel) : chatModel;
+  $('can_ref').checked = /image-edit|seedream|glm-image|kontext|nano-banana|flash-image/i.test($('model_name').value);
+  const isNative = base.includes('qianwenaiapi');
+  if(isNative){
+    $('kind').value = 'image';
+    $('formMsg').textContent = '千问AI平台的绘图走原生协议（multimodal-generation），这里填域名即可，程序会自动识别路径。';
+  } else {
+    $('formMsg').textContent = '';
+  }
+};
+
+$('btnSave').onclick = async ()=>{
+  const p = {kind:$('kind').value, name:$('name').value.trim(), base_url:$('base_url').value.trim(),
+             model_name:$('model_name').value.trim(), api_key:$('api_key').value.trim(), enabled:true,
+             can_ref:$('can_ref').checked};
+  if(!p.name || !p.base_url || !p.model_name){ $('formMsg').textContent='名称 / Base URL / 模型名 必填'; return; }
+  try{
+    if(editing) await api('/api/models/'+editing, {method:'PUT', body: JSON.stringify(p)});
+    else await api('/api/models', {method:'POST', body: JSON.stringify(p)});
+    $('dlgForm').close(); load();
+  }catch(e){ $('formMsg').textContent = '保存失败：'+e.message; }
+};
+
+async function test(id){
+  const el = $('t_'+id); el.textContent = '测试中…';
+  try{ const r = await api(`/api/models/${id}/test`, {method:'POST'});
+    el.textContent = (r.ok?'连接正常 · ':'失败 · ') + (r.message||''); }
+  catch(e){ el.textContent = '失败 · '+e.message; }
+}
+async function del(id){
+  if(!confirm('删除这个模型配置？')) return;
+  await api('/api/models/'+id, {method:'DELETE'}); load();
+}
+function edit(id){ showForm(cache.find(m=>m.id===id)); }
+document.querySelectorAll('.chip').forEach(b=>b.onclick=()=>{
+  showForm(null);
+  $('preset').value = b.dataset.p;
+  $('preset').onchange({target:$('preset')});
+  $('name').focus();
+});
+load();
+</script>  <script src="/static/dialog.js"></script>
+</body></html>

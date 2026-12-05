@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{BRAND}} · 从定主题开始</title><link rel="stylesheet" href="/static/app.css?v=9"></head>
+<body>
+<header><div class="nav">
+  <div class="brand">{{BRAND_MAIN}}<span>{{BRAND_LAST}}</span></div>
+  <a class="link" href="/projects">作品</a><a class="link" href="/templates">模板</a><a class="link" href="/models">模型</a>
+  <div class="grow"></div>
+</div></header>
+
+<main class="app">
+  <div class="toolbar">
+    <h1>新建小人书</h1>
+    <span class="sub" id="subTip">从定主题开始，三步走完一本</span>
+    <div class="spacer"></div>
+    <button class="btn ghost" id="btnQuit">全部作品</button>
+  </div>
+
+  <div class="steps" id="steps"><span class="on">定主题</span><span>澄清</span><span>方案</span></div>
+
+  <div class="pane">
+    <section class="step-box on" id="s1">
+      <div class="field" style="max-width:640px"><label>书名</label><input type="text" id="title" placeholder="例：山那边的一封信"></div>
+      <div class="field"><label>故事需求（谁、在什么情境下、想讲什么，随意写）</label>
+        <textarea id="brief" placeholder="例：抗战时期，一个山村少年替游击队送信，路上遇到暴雨和追兵，最后把信送到，也第一次看见了山那边的世界。"></textarea></div>
+
+      <div class="field" style="margin-top:20px">
+        <label>选一个画风模板</label>
+        <div class="tpl-pick" id="tplPick"></div>
+      </div>
+
+
+      <div class="row" style="margin-top:14px">
+        <div class="field" style="flex:1 1 240px"><label>文案模型</label><select id="chat"><option value="">不配置（本地降级文案）</option></select></div>
+        <div class="field" style="flex:1 1 240px"><label>图片模型</label><select id="image"><option value="">不配置（占位画面）</option></select></div>
+        <div class="grow"></div>
+      </div>
+      <div class="muted" id="modelHint" style="font-size:12px;max-width:640px"></div>
+    </section>
+
+    <section class="step-box" id="s2">
+      <div class="sec-title"><h2>先对齐几件事</h2><div class="line"></div><span class="muted" id="degradedTip"></span></div>
+      <div id="qs"></div>
+    </section>
+
+    <section class="step-box" id="s3">
+      <div class="sec-title"><h2>制作方案</h2><div class="line"></div><span class="muted" id="planTag"></span></div>
+      <div class="card" id="planBox"></div>
+    </section>
+  </div>
+
+  <div class="actionbar">
+    <span class="sub muted" id="stepHint" style="font-size:12px"></span>
+    <div class="spacer"></div>
+    <button class="btn ghost" id="btnBack" style="display:none">上一步</button>
+    <button class="btn ghost" id="btnReplan" style="display:none">换个方案</button>
+    <button class="btn" id="btnNext">生成澄清问题</button>
+    <button class="btn" id="btnPlan" style="display:none">生成方案</button>
+    <button class="btn" id="btnStart" style="display:none">开始制作</button>
+  </div>
+</main>
+
+<dialog id="dlgStart">
+  <div class="dlg-body">
+    <h3>开始制作这本小人书？</h3>
+    <p id="dlgSummary">—</p>
+    <p class="muted" style="font-size:12px">开始后会先生成人物定妆图，再逐页绘图，过程可在项目页实时查看；中途可取消。</p>
+  </div>
+  <div class="dlg-actions">
+    <button class="btn grey" id="dlgCancel">再想想</button>
+    <button class="btn" id="dlgOk">开始制作</button>
+  </div>
+</dialog>
+
+<script>
+let pid = null, questions = [], planData = null, cur = 0, TPL_ID = null, TPLS = [], IMAGES = [];
+
+const $ = id => document.getElementById(id);
+const esc = s => (s||'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const api = (url, opt) => fetch(url, Object.assign({headers:{'Content-Type':'application/json'}}, opt)).then(async r=>{
+  const j = await r.json().catch(()=>({})); if(!r.ok) throw new Error(j.error||('HTTP '+r.status)); return j;});
+
+const HINTS = ['写书名和故事需求，挑一个画风模板','回答问题，可留空；只影响方案精度','确认页数、画风与分页大纲，然后开拍'];
+
+function step(n){
+  cur = n;
+  ['s1','s2','s3'].forEach((s,i)=>$(s).classList.toggle('on', i===n));
+  [...$('steps').children].forEach((el,i)=>{ el.classList.toggle('on', i===n); el.classList.toggle('done', i<n); });
+  $('btnNext').style.display = n===0 ? 'inline-flex' : 'none';
+  $('btnPlan').style.display = n===1 ? 'inline-flex' : 'none';
+  $('btnStart').style.display = n===2 ? 'inline-flex' : 'none';
+  $('btnBack').style.display = n>0 ? 'inline-flex' : 'none';
+  $('btnReplan').style.display = n===2 ? 'inline-flex' : 'none';
+  $('btnBack').textContent = n===2 ? '回到澄清' : '上一步';
+  $('stepHint').textContent = HINTS[n];
+  document.querySelector('.pane').scrollTop = 0;
+}
+
+function pickTemplate(id){
+  TPL_ID = id;
+  [...document.querySelectorAll('.tpl-opt')].forEach(el=>el.classList.toggle('on', +el.dataset.id === id));
+}
+
+async function boot(){
+  const [tpls, models] = await Promise.all([api('/api/templates'), api('/api/models')]);
+  TPLS = tpls;
+  $('tplPick').innerHTML = tpls.map(t=>`
+    <button type="button" class="tpl-opt" data-id="${t.id}" onclick="pickTemplate(${t.id})">
+      <b>${esc(t.name)}</b>
+      <span>${esc(t.description||'')}</span>
+      <i>${t.page_count} 页 · ${t.canvas_w}×${t.canvas_h}</i>
+    </button>`).join('');
+  if(tpls.length) pickTemplate(tpls[0].id);
+
+  const chat = models.filter(m=>m.kind==='chat'), image = models.filter(m=>m.kind==='image');
+  IMAGES = image;
+  $('chat').innerHTML = '<option value="">不配置（本地降级文案）</option>' +
+    chat.map(m=>`<option value="${m.id}">${esc(m.name)} · ${esc(m.model_name)}</option>`).join('');
+  $('image').innerHTML = '<option value="">不配置（占位画面）</option>' +
+    image.map(m=>`<option value="${m.id}">${esc(m.name)} · ${esc(m.model_name)}</option>`).join('');
+  if(chat.length && !$('chat').value) $('chat').value = chat[0].id;
+  if(image.length) $('image').value = image[0].id;
+  $('modelHint').textContent = (chat.length||image.length) ? '' :
+    '还没有可用模型：流程仍能跑通，但文案与画面是本地规则/占位产物。可先到「模型」页配置 OpenAI 兼容接口。';
+}
+
+$('btnNext').onclick = async () => {
+  const title = $('title').value.trim(), brief = $('brief').value.trim();
+  if(!title){ $('title').focus(); alert('先给这本书起个名字'); return; }
+  if(!brief){ $('brief').focus(); alert('写一点故事需求，哪怕一句话'); return; }
+  if(!TPL_ID){ alert('选一个画风模板'); return; }
+  const btn = $('btnNext'); btn.disabled = true; btn.textContent = '正在分析需求…';
+  try{
+    if(!pid){
+      const p = await api('/api/projects', {method:'POST', body: JSON.stringify({
+        title, brief, template_id: TPL_ID,
+        chat_model_id: $('chat').value ? +$('chat').value : null,
+        image_model_id: $('image').value ? +$('image').value : null })});
+      pid = p.id;
+    }
+    const clar = await api(`/api/projects/${pid}/clarify`, {method:'POST'});
+    questions = clar.questions || [];
+    $('degradedTip').textContent = clar.degraded ? '文案模型未生效，问题由本地规则生成' : '';
+    renderQuestions(questions);
+    step(1);
+  }catch(e){ alert('生成澄清问题失败：'+e.message); }
+  finally{ btn.disabled=false; btn.textContent='生成澄清问题'; }
+};
+
+function renderQuestions(qs){
+  $('qs').innerHTML = qs.map((q,i)=>{
+    const head = `<div class="qt">${i+1}. ${esc(q.title)}</div>`;
+    if(q.type==='text' || !q.options.length)
+      return `<div class="q">${head}<textarea id="a_${q.id}" placeholder="可留空"></textarea></div>`;
+    const inputType = q.type==='multi' ? 'checkbox' : 'radio';
+    const opts = q.options.map(o=>`<label class="opt"><input type="${inputType}" name="q_${q.id}" value="${esc(o.label)}">
+        ${esc(o.label)}${o.desc?`<small>${esc(o.desc)}</small>`:''}</label>`).join('');
+    const custom = `<label class="opt"><input type="${inputType}" name="q_${q.id}" value="__custom__">其他（自己写）</label>
+      <input type="text" id="c_${q.id}" placeholder="自定义回答">`;
+    return `<div class="q">${head}${opts}${custom}</div>`;
+  }).join('');
+}
+
+function collect(){
+  const ans = {};
+  questions.forEach(q=>{
+    const els = document.getElementsByName('q_'+q.id);
+    if(els.length){
+      const picked = [...els].filter(e=>e.checked).map(e=>e.value).filter(v=>v!=='__custom__');
+      const custom = ($('c_'+q.id)?.value||'').trim();
+      ans[q.id] = picked.length ? picked.join('、') : custom;
+    }else{
+      ans[q.id] = ($('a_'+q.id)?.value||'').trim();
+    }
+  });
+  return ans;
+}
+
+$('btnBack').onclick = () => step(cur-1);
+
+$('btnPlan').onclick = async () => {
+  const btn = $('btnPlan'); btn.disabled=true; btn.textContent='正在写方案…';
+  try{
+    const r = await api(`/api/projects/${pid}/answers`, {method:'POST', body: JSON.stringify({answers: collect()})});
+    planData = r; renderPlan(r); step(2);
+  }catch(e){ alert('生成方案失败：'+e.message); }
+  finally{ btn.disabled=false; btn.textContent='生成方案'; }
+};
+
+function renderPlan(p){
+  $('planTag').textContent = p.degraded ? '本地降级方案' : '模型生成';
+  const chars = (p.characters||[]).map(c=>`<li><b>${esc(c.name)}</b> — ${esc(c.desc)}</li>`).join('');
+  const outline = (p.outline||[]).map(o=>`<div class="opt" style="cursor:default"><span class="tag">第 ${o.page} 页</span>${esc(o.beat)}</div>`).join('');
+  $('planBox').innerHTML = `
+    <h3>${esc(p.title)}</h3>
+    <div class="meta" style="margin:6px 0 14px">共 ${p.page_count} 页 · 画风：${esc((p.style||'').slice(0,90))}</div>
+    ${chars?`<div class="field"><label>人物设定</label><ul style="margin:0;padding-left:18px;font-size:13px">${chars}</ul></div>`:''}
+    <div class="field"><label>分页大纲</label>${outline}</div>
+    ${p.note?`<div class="muted" style="font-size:12px">${esc(p.note)}</div>`:''}`;
+  const tplName = (TPLS.find(t=>t.id===TPL_ID)||{}).name || '';
+  $('dlgSummary').textContent = `《${p.title}》 · 共 ${p.page_count} 页${tplName?' · '+tplName:''}`;
+}
+
+$('btnReplan').onclick = async () => {
+  const btn=$('btnReplan'); btn.disabled=true;
+  try{ const r = await api(`/api/projects/${pid}/answers`, {method:'POST', body: JSON.stringify({answers: collect()})});
+    planData=r; renderPlan(r); }catch(e){ alert(e.message); } finally{ btn.disabled=false; }
+};
+
+$('btnStart').onclick = () => { if(planData) renderPlan(planData); $('dlgStart').showModal(); };
+$('dlgCancel').onclick = () => $('dlgStart').close();
+$('dlgOk').onclick = async () => {
+  const btn=$('dlgOk'); btn.disabled=true; btn.textContent='启动中…';
+  try{ await api(`/api/projects/${pid}/start`, {method:'POST'}); location.href = `/project/${pid}`; }
+  catch(e){ alert('启动失败：'+e.message); btn.disabled=false; btn.textContent='开始制作'; $('dlgStart').close(); }
+};
+$('btnQuit').onclick = () => { location.href = '/projects'; };
+
+boot(); step(0);
+</script>  <script src="/static/dialog.js"></script>
+</body></html>
